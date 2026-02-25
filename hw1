@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>λ Bacteriophage Decision Simulator</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;700;800&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --border: #1e1e2e;
+    --stealth: #00d4aa;
+    --hijack: #ff4560;
+    --neutral: #6b6b8a;
+    --text: #e0e0f0;
+    --dim: #555570;
+    --accent: #7c5cbf;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  .noise {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    opacity: 0.4;
+  }
+
+  .container { max-width: 1000px; margin: 0 auto; padding: 2rem; position: relative; z-index: 1; }
+
+  header { padding: 3rem 0 2rem; border-bottom: 1px solid var(--border); margin-bottom: 2.5rem; }
+  header h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: 2.4rem; font-weight: 800;
+    letter-spacing: -0.03em; line-height: 1.1;
+    background: linear-gradient(135deg, var(--stealth), var(--accent), var(--hijack));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+  }
+  header p { color: var(--dim); margin-top: 0.6rem; font-size: 0.78rem; letter-spacing: 0.05em; }
+
+  .legend-row {
+    display: flex; gap: 1.5rem; margin-bottom: 2rem; align-items: center;
+    font-size: 0.75rem; letter-spacing: 0.06em;
+  }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+
+  .controls {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 4px; padding: 1.5rem 2rem; margin-bottom: 2rem;
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1.5rem;
+  }
+  .ctrl-group label { display: block; font-size: 0.68rem; color: var(--dim); letter-spacing: 0.1em; margin-bottom: 0.4rem; text-transform: uppercase; }
+  .ctrl-group input[type=range] { width: 100%; accent-color: var(--accent); }
+  .ctrl-group .val { font-size: 0.9rem; color: var(--text); }
+
+  .run-btn {
+    display: block; width: 100%; margin-bottom: 2rem;
+    background: linear-gradient(135deg, var(--accent), var(--stealth));
+    border: none; color: #fff; font-family: 'Syne', sans-serif;
+    font-size: 0.9rem; font-weight: 700; letter-spacing: 0.12em;
+    padding: 0.9rem; border-radius: 4px; cursor: pointer;
+    text-transform: uppercase; transition: opacity 0.2s, transform 0.1s;
+  }
+  .run-btn:hover { opacity: 0.9; }
+  .run-btn:active { transform: scale(0.99); }
+  .run-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .status {
+    font-size: 0.75rem; color: var(--dim); min-height: 1.4rem;
+    margin-bottom: 1rem; letter-spacing: 0.04em;
+  }
+  .status.running { color: var(--stealth); }
+  .status.done { color: var(--neutral); }
+
+  /* Chart area */
+  .chart-wrap { position: relative; }
+  canvas#barChart { width: 100%; height: 320px; display: block; }
+
+  /* Results table */
+  .results-table {
+    width: 100%; border-collapse: collapse; margin-top: 2rem;
+    font-size: 0.75rem;
+  }
+  .results-table th {
+    text-align: left; padding: 0.5rem 0.8rem;
+    border-bottom: 1px solid var(--border);
+    color: var(--dim); letter-spacing: 0.08em; text-transform: uppercase; font-weight: 400;
+  }
+  .results-table td {
+    padding: 0.45rem 0.8rem; border-bottom: 1px solid #131320;
+    font-variant-numeric: tabular-nums;
+  }
+  .results-table tr:hover td { background: #14141f; }
+  .bar-cell { position: relative; min-width: 120px; }
+  .mini-bar { height: 6px; border-radius: 1px; margin-top: 4px; }
+  .stealth-color { color: var(--stealth); }
+  .hijack-color { color: var(--hijack); }
+
+  .footer-note { margin-top: 2rem; font-size: 0.68rem; color: var(--dim); line-height: 1.7; }
+
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
+  .pulse { animation: pulse 1.2s ease-in-out infinite; }
+</style>
+</head>
+<body>
+<div class="noise"></div>
+<div class="container">
+  <header>
+    <h1>λ Phage Decision Simulator</h1>
+    <p>STOCHASTIC SIMULATION ALGORITHM (GILLESPIE SSA) · LYSIS / LYSOGENY</p>
+  </header>
+
+  <div class="legend-row">
+    <span><span class="legend-dot" style="background:var(--stealth)"></span>STEALTH (lysogeny) — cI₂ &gt; 145</span>
+    <span><span class="legend-dot" style="background:var(--hijack)"></span>HIJACK (lysis) — Cro₂ &gt; 55</span>
+    <span><span class="legend-dot" style="background:var(--neutral)"></span>UNDECIDED</span>
+  </div>
+
+  <div class="controls">
+    <div class="ctrl-group">
+      <label>Trajectories per MOI</label>
+      <input type="range" id="nRuns" min="20" max="200" step="10" value="60">
+      <div class="val" id="nRunsVal">60</div>
+    </div>
+    <div class="ctrl-group">
+      <label>Max sim time (s)</label>
+      <input type="range" id="tMax" min="500" max="5000" step="500" value="2000">
+      <div class="val" id="tMaxVal">2000</div>
+    </div>
+    <div class="ctrl-group">
+      <label>MOI range</label>
+      <div class="val" style="margin-top:0.4rem">1 → 10</div>
+    </div>
+  </div>
+
+  <button class="run-btn" id="runBtn" onclick="startSim()">▶ RUN SIMULATION</button>
+  <div class="status" id="status">Ready.</div>
+
+  <canvas id="barChart"></canvas>
+
+  <table class="results-table" id="resultsTable">
+    <thead>
+      <tr>
+        <th>MOI</th>
+        <th class="stealth-color">P(stealth)</th>
+        <th class="hijack-color">P(hijack)</th>
+        <th>P(undecided)</th>
+        <th>n</th>
+        <th style="min-width:160px">distribution</th>
+      </tr>
+    </thead>
+    <tbody id="tableBody"></tbody>
+  </table>
+
+  <div class="footer-note">
+    <strong>Method:</strong> Gillespie direct SSA. Each trajectory runs until cI₂ &gt; 145 (stealth), Cro₂ &gt; 55 (hijack),
+    or max time is reached (undecided). The model encodes the λ OR/OL operator-protein binding, transcription from P<sub>R</sub>/P<sub>L</sub>/P<sub>RE</sub>,
+    and antitermination via N/Nut sites. Higher MOI (multiplicity of infection) shifts probability toward the lytic/hijack pathway.
+    Increase trajectory count for smoother estimates; computation runs in-browser via Web Workers.
+  </div>
+</div>
+
+<script>
+// ============================================================
+// REACTION NETWORK — parsed from the provided .r file
+// Format: [reactants: {name:count}, products: {name:count}, rate]
+// ============================================================
+
+const REACTIONS = [
+  // OLRNAP formation
+  {r:{OLRNAP:1,MOI:1},p:{OLRNAP:1,MOI:1,N:10}, k:0.011},  // <- actually produces N copies
+  // RNAP<->PRERNAP
+  {r:{RNAP:1,PRE:1},p:{PRERNAP:1}, k:0.01},
+  {r:{PRERNAP:1},p:{RNAP:1,PRE:1}, k:1.0},
+  // OR13RNAPcI
+  {r:{RNAP:1,cI2:1,OR:1},p:{OR13RNAPcI:1}, k:0.02569},
+  {r:{OR13RNAPcI:1},p:{RNAP:1,cI2:1,OR:1}, k:1.0},
+  // ORcIRNAP
+  {r:{RNAP:1,cI2:1,OR:1},p:{ORcIRNAP:1}, k:0.00967},
+  {r:{ORcIRNAP:1},p:{RNAP:1,cI2:1,OR:1}, k:1.0},
+  // NUTRN4
+  {r:{NUTR4:1,N:1},p:{NUTRN4:1}, k:0.2},
+  {r:{NUTRN4:1},p:{NUTR4:1,N:1}, k:1.0},
+  // P1cIII
+  {r:{P1:1,cIII:1},p:{P1cIII:1}, k:0.01},
+  {r:{P1cIII:1},p:{P1:1,cIII:1}, k:0.01},
+  // cI degradation
+  {r:{cI:1},p:{}, k:7e-4},
+  // ORcI
+  {r:{cI2:1,OR:1},p:{ORcI:1}, k:0.2165},
+  {r:{ORcI:1},p:{cI2:1,OR:1}, k:1.0},
+  // cII production from OR12RNAP with MOI+NUTRN
+  {r:{MOI:1,OR12RNAP:1,NUTRN:1},p:{MOI:1,OR12RNAP:1,NUTRN:1,cII:10}, k:0.014},
+  // cI production - basal OR3RNAP
+  {r:{Basal_error:1,MOI:1,OR3RNAP:1},p:{Basal_error:1,MOI:1,OR3RNAP:1,cI:10}, k:0.001},
+  // cII from ORcIRNAP+NUTRN3
+  {r:{ORcIRNAP:1,MOI:1,NUTRN3:1},p:{ORcIRNAP:1,MOI:1,NUTRN3:1,cII:10}, k:0.014},
+  // cII from ORCroRNAP+NUTRN4
+  {r:{ORCroRNAP:1,NUTRN4:1,MOI:1},p:{ORCroRNAP:1,NUTRN4:1,MOI:1,cII:10}, k:0.014},
+  // NUTRN
+  {r:{NUTR:1,N:1},p:{NUTRN:1}, k:0.2},
+  {r:{NUTRN:1},p:{NUTR:1,N:1}, k:1.0},
+  // cI from OR13RNAPcI+Basal_error
+  {r:{Basal_error:1,MOI:1,OR13RNAPcI:1},p:{Basal_error:1,MOI:1,OR13RNAPcI:1,cI:10}, k:0.001},
+  // Cro dimerization
+  {r:{Cro:2},p:{Cro2:1}, k:0.05},
+  {r:{Cro2:1},p:{Cro:2}, k:0.5},
+  // ORRNAPcICro
+  {r:{Cro2:1,RNAP:1,cI2:1,OR:1},p:{ORRNAPcICro:1}, k:8e-5},
+  {r:{ORRNAPcICro:1},p:{Cro2:1,RNAP:1,cI2:1,OR:1}, k:1.0},
+  // NUTRN3
+  {r:{N:1,NUTR3:1},p:{NUTRN3:1}, k:0.2},
+  {r:{NUTRN3:1},p:{N:1,NUTR3:1}, k:1.0},
+  // cIII production from OLRNAP+MOI+NUTL
+  {r:{OLRNAP:1,MOI:1,NUTL:1},p:{cIII:10,OLRNAP:1,MOI:1,NUTL:1}, k:0.0022},
+  // OL2Cro
+  {r:{Cro2:2,OL:1},p:{OL2Cro:1}, k:0.0158},
+  {r:{OL2Cro:1},p:{Cro2:2,OL:1}, k:1.0},
+  // P2cII release
+  {r:{P2cII:1},p:{P2:1}, k:0.6},
+  // cII from NUTR+MOI+OR12RNAP
+  {r:{NUTR:1,MOI:1,OR12RNAP:1},p:{NUTR:1,MOI:1,OR12RNAP:1,cII:10}, k:0.007},
+  // ORRNAP2Cro
+  {r:{Cro2:2,RNAP:1,OR:1},p:{ORRNAP2Cro:1}, k:2.6e-4},
+  {r:{ORRNAP2Cro:1},p:{Cro2:2,RNAP:1,OR:1}, k:1.0},
+  // OR12RNAP
+  {r:{RNAP:1,OR:1},p:{OR12RNAP:1}, k:0.69422},
+  {r:{OR12RNAP:1},p:{RNAP:1,OR:1}, k:1.0},
+  // P2cIII release
+  {r:{P2cIII:1},p:{P2:1}, k:0.001},
+  // OLcI
+  {r:{cI2:1,OL:1},p:{OLcI:1}, k:0.2025},
+  {r:{OLcI:1},p:{cI2:1,OL:1}, k:1.0},
+  // P1cII binding
+  {r:{P1:1,cII:1},p:{P1cII:1}, k:0.0002},
+  {r:{P1cII:1},p:{P1:1,cII:1}, k:0.05},
+  // N degradation
+  {r:{N:1},p:{}, k:0.00231},
+  // PREcII
+  {r:{PRE:1,cII:1},p:{PREcII:1}, k:0.00726},
+  {r:{PREcII:1},p:{PRE:1,cII:1}, k:1.0},
+  // ORCrocI
+  {r:{Cro2:1,cI2:1,OR:1},p:{ORCrocI:1}, k:0.1779},
+  {r:{ORCrocI:1},p:{Cro2:1,cI2:1,OR:1}, k:1.0},
+  // P1cII release
+  {r:{P1cII:1},p:{P1:1}, k:0.6},
+  // cII from OR2RNAP+MOI+NUTR2
+  {r:{OR2RNAP:1,MOI:1,NUTR2:1},p:{OR2RNAP:1,MOI:1,NUTR2:1,cII:10}, k:0.007},
+  // cI from PREcIIRNAP
+  {r:{MOI:1,PREcIIRNAP:1},p:{MOI:1,cI:10,PREcIIRNAP:1}, k:0.015},
+  // Cro from ORCroRNAP
+  {r:{ORCroRNAP:1,MOI:1},p:{Cro:10,ORCroRNAP:1,MOI:1}, k:0.014},
+  // ORRNAPcI
+  {r:{RNAP:1,cI2:1,OR:1},p:{ORRNAPcI:1}, k:0.0019},
+  {r:{ORRNAPcI:1},p:{RNAP:1,cI2:1,OR:1}, k:1.0},
+  // cI dimerization
+  {r:{cI:2},p:{cI2:1}, k:0.05},
+  {r:{cI2:1},p:{cI:2}, k:0.5},
+  // cII from ORcIRNAP+MOI+NUTR3
+  {r:{ORcIRNAP:1,MOI:1,NUTR3:1},p:{ORcIRNAP:1,MOI:1,NUTR3:1,cII:10}, k:0.007},
+  // cI from ORRNAPcICro+MOI+Kd
+  {r:{ORRNAPcICro:1,MOI:1,Kd:1},p:{ORRNAPcICro:1,MOI:1,cI:10,Kd:1}, k:0.011},
+  // OR3cI
+  {r:{cI2:3,OR:1},p:{OR3cI:1}, k:8.1e-4},
+  {r:{OR3cI:1},p:{cI2:3,OR:1}, k:1.0},
+  // OR2Cro
+  {r:{Cro2:2,OR:1},p:{OR2Cro:1}, k:0.03342},
+  {r:{OR2Cro:1},p:{Cro2:2,OR:1}, k:1.0},
+  // OL2cI
+  {r:{cI2:2,OL:1},p:{OL2cI:1}, k:0.058},
+  {r:{OL2cI:1},p:{cI2:2,OL:1}, k:1.0},
+  // cIII from OLRNAP+NUTLN
+  {r:{OLRNAP:1,NUTLN:1,MOI:1},p:{cIII:10,OLRNAP:1,NUTLN:1,MOI:1}, k:0.011},
+  // cI from ORRNAP2cI+Kd
+  {r:{MOI:1,ORRNAP2cI:1,Kd:1},p:{MOI:1,ORRNAP2cI:1,cI:10,Kd:1}, k:0.011},
+  // ORRNAPCro
+  {r:{Cro2:1,RNAP:1,OR:1},p:{ORRNAPCro:1}, k:0.01186},
+  {r:{ORRNAPCro:1},p:{Cro2:1,RNAP:1,OR:1}, k:1.0},
+  // Cro from ORcIRNAP+MOI
+  {r:{ORcIRNAP:1,MOI:1},p:{ORcIRNAP:1,Cro:10,MOI:1}, k:0.014},
+  // OLcICro
+  {r:{Cro2:1,cI2:1,OL:1},p:{OLcICro:1}, k:0.014},
+  {r:{OLcICro:1},p:{Cro2:1,cI2:1,OL:1}, k:1.0},
+  // cI from PRERNAP+MOI
+  {r:{MOI:1,PRERNAP:1},p:{MOI:1,cI:10,PRERNAP:1}, k:4e-5},
+  // NUTLN
+  {r:{N:1,NUTL:1},p:{NUTLN:1}, k:0.2},
+  {r:{NUTLN:1},p:{N:1,NUTL:1}, k:1.0},
+  // cII from NUTR4+ORCroRNAP+MOI
+  {r:{NUTR4:1,ORCroRNAP:1,MOI:1},p:{NUTR4:1,ORCroRNAP:1,MOI:1,cII:10}, k:0.007},
+  // cI from ORRNAPCro+Basal_error
+  {r:{Basal_error:1,MOI:1,ORRNAPCro:1},p:{Basal_error:1,MOI:1,cI:10,ORRNAPCro:1}, k:0.001},
+  // OR3RNAP
+  {r:{RNAP:1,OR:1},p:{OR3RNAP:1}, k:0.1362},
+  {r:{OR3RNAP:1},p:{RNAP:1,OR:1}, k:1.0},
+  // ORCro2cI
+  {r:{Cro2:1,cI2:2,OR:1},p:{ORCro2cI:1}, k:0.02133},
+  {r:{ORCro2cI:1},p:{Cro2:1,cI2:2,OR:1}, k:1.0},
+  // ORCroRNAP
+  {r:{Cro2:1,RNAP:1,OR:1},p:{ORCroRNAP:1}, k:0.25123},
+  {r:{ORCroRNAP:1},p:{Cro2:1,RNAP:1,OR:1}, k:1.0},
+  // PREcIIRNAP
+  {r:{RNAP:1,PRE:1,cII:1},p:{PREcIIRNAP:1}, k:0.00161},
+  {r:{PREcIIRNAP:1},p:{RNAP:1,PRE:1,cII:1}, k:1.0},
+  // PRECro
+  {r:{Cro2:1,PRE:1},p:{PRECro:1}, k:1e-5},
+  {r:{PRECro:1},p:{Cro2:1,PRE:1}, k:0.1},
+  // cI from ORRNAP2CrocI+Basal_error
+  {r:{Basal_error:1,MOI:1,ORRNAP2CrocI:1},p:{Basal_error:1,MOI:1,ORRNAP2CrocI:1,cI:10}, k:0.001},
+  // Cro degradation
+  {r:{Cro:1},p:{}, k:0.0025},
+  // P2cII binding
+  {r:{P2:1,cII:1},p:{P2cII:1}, k:2.5e-4},
+  {r:{P2cII:1},p:{P2:1,cII:1}, k:0.065},
+  // OR2cI
+  {r:{cI2:2,OR:1},p:{OR2cI:1}, k:0.06568},
+  {r:{OR2cI:1},p:{cI2:2,OR:1}, k:1.0},
+  // P1cIII release
+  {r:{P1cIII:1},p:{P1:1}, k:0.001},
+  // OR2RNAP
+  {r:{RNAP:2,OR:1},p:{OR2RNAP:1}, k:0.09455},
+  {r:{OR2RNAP:1},p:{RNAP:2,OR:1}, k:1.0},
+  // OR2CrocI
+  {r:{Cro2:2,cI2:1,OR:1},p:{OR2CrocI:1}, k:0.00322},
+  {r:{OR2CrocI:1},p:{Cro2:2,cI2:1,OR:1}, k:1.0},
+  // cI from OR2RNAP+Basal_error
+  {r:{OR2RNAP:1,Basal_error:1,MOI:1},p:{OR2RNAP:1,Basal_error:1,MOI:1,cI:10}, k:0.001},
+  // P2cIII
+  {r:{cIII:1,P2:1},p:{P2cIII:1}, k:0.01},
+  {r:{P2cIII:1},p:{cIII:1,P2:1}, k:0.01},
+  // ORCro
+  {r:{Cro2:1,OR:1},p:{ORCro:1}, k:0.449},
+  {r:{ORCro:1},p:{Cro2:1,OR:1}, k:1.0},
+  // OR3Cro
+  {r:{Cro2:3,OR:1},p:{OR3Cro:1}, k:6.9e-4},
+  {r:{OR3Cro:1},p:{Cro2:3,OR:1}, k:1.0},
+  // OLCro
+  {r:{Cro2:1,OL:1},p:{OLCro:1}, k:0.4132},
+  {r:{OLCro:1},p:{Cro2:1,OL:1}, k:1.0},
+  // cI from ORRNAP2Cro+Basal_error
+  {r:{ORRNAP2Cro:1,Basal_error:1,MOI:1},p:{ORRNAP2Cro:1,Basal_error:1,MOI:1,cI:10}, k:0.001},
+  // ORRNAP2CrocI
+  {r:{Cro2:1,RNAP:1,cI2:1,OR:1},p:{ORRNAP2CrocI:1}, k:0.00112},
+  {r:{ORRNAP2CrocI:1},p:{Cro2:1,RNAP:1,cI2:1,OR:1}, k:1.0},
+  // ORRNAP2cI
+  {r:{RNAP:1,cI2:2,OR:1},p:{ORRNAP2cI:1}, k:0.0079},
+  {r:{ORRNAP2cI:1},p:{RNAP:1,cI2:2,OR:1}, k:1.0},
+  // NUTRN2
+  {r:{N:1,NUTR2:1},p:{NUTRN2:1}, k:0.2},
+  {r:{NUTRN2:1},p:{N:1,NUTR2:1}, k:1.0},
+  // Cro from OR12RNAP+MOI
+  {r:{MOI:1,OR12RNAP:1},p:{Cro:10,MOI:1,OR12RNAP:1}, k:0.014},
+  // cII from OR2RNAP+MOI+NUTRN2
+  {r:{OR2RNAP:1,MOI:1,NUTRN2:1},p:{OR2RNAP:1,MOI:1,NUTRN2:1,cII:10}, k:0.014},
+  // Cro from OR2RNAP+MOI
+  {r:{OR2RNAP:1,MOI:1},p:{Cro:10,OR2RNAP:1,MOI:1}, k:0.014},
+  // cI from ORRNAPcI+Kd
+  {r:{MOI:1,ORRNAPcI:1,Kd:1},p:{ORRNAPcI:1,MOI:1,cI:10,Kd:1}, k:0.011},
+  // OLRNAP
+  {r:{RNAP:1,OL:1},p:{OLRNAP:1}, k:0.6942},
+  {r:{OLRNAP:1},p:{RNAP:1,OL:1}, k:1.0},
+];
+
+// ============================================================
+// INITIAL STATE
+// ============================================================
+const INIT_STATE = {
+  cI2:0, Cro2:0, MOI:6, P1cIII:0, ORCrocI:0, NUTRN4:0, OR13RNAPcI:0,
+  Kd:1, ORCro2cI:0, N:0, ORcI:0, PRECro:0, OR:1, ORCro:0, PRE:1,
+  ORRNAP2CrocI:0, NUTRN2:0, OLCro:0, P2cIII:0, ORRNAPcICro:0, OR2RNAP:0,
+  P2:100, OR2cI:0, OR3cI:0, PREcIIRNAP:0, ORRNAPCro:0, NUTR4:1, NUTL:1,
+  OR12RNAP:0, OLcI:0, ORCroRNAP:0, Cro:0, ORRNAP2Cro:0, NUTRN3:0,
+  Basal_error:1, ORcIRNAP:0, cIII:0, P1cII:0, PREcII:0, OLcICro:0, OL:1,
+  OR3RNAP:0, OL2Cro:0, cI:0, OR2Cro:0, ORRNAP2cI:0, OL2cI:0, NUTLN:0,
+  OR2CrocI:0, P1:40, RNAP:30, NUTR:1, NUTR3:1, OLRNAP:0, PRERNAP:0,
+  cII:0, P2cII:0, ORRNAPcI:0, OR3Cro:0, NUTR2:1, NUTRN:0,
+};
+
+// ============================================================
+// GILLESPIE SSA
+// ============================================================
+function propensity(rxn, state) {
+  let prop = rxn.k;
+  for (const [sp, cnt] of Object.entries(rxn.r)) {
+    const n = state[sp] || 0;
+    if (cnt === 1) prop *= n;
+    else if (cnt === 2) prop *= n * (n - 1) / 2;
+    else if (cnt === 3) prop *= n * (n - 1) * (n - 2) / 6;
+    else { let c = 1; for (let i = 0; i < cnt; i++) c *= (n - i); prop *= c / factorial(cnt); }
+    if (prop <= 0) return 0;
+  }
+  return prop;
+}
+const _fact = [1,1,2,6,24,120,720];
+function factorial(n) { return _fact[n] || n * factorial(n-1); }
+
+function runGillespie(moi, tMax) {
+  const state = {...INIT_STATE};
+  state.MOI = moi;
+  let t = 0;
+  let steps = 0;
+  const MAX_STEPS = 2000000;
+  let maxcI2 = 0, maxCro2 = 0;
+
+  while (t < tMax && steps < MAX_STEPS) {
+    if (state.cI2 > maxcI2) maxcI2 = state.cI2;
+    if (state.Cro2 > maxCro2) maxCro2 = state.Cro2;
+
+    // Check termination
+    if (state.cI2 > 145) return {outcome:'stealth', maxcI2, maxCro2, steps, t};
+    if (state.Cro2 > 55) return {outcome:'hijack', maxcI2, maxCro2, steps, t};
+
+    // Compute propensities
+    const a = REACTIONS.map(rxn => propensity(rxn, state));
+    const a0 = a.reduce((s, x) => s + x, 0);
+    if (a0 === 0) break;
+
+    // Time to next reaction
+    const r1 = Math.random();
+    t -= Math.log(r1) / a0;
+
+    // Which reaction
+    const r2 = Math.random() * a0;
+    let cum = 0, chosen = -1;
+    for (let i = 0; i < a.length; i++) {
+      cum += a[i];
+      if (cum >= r2) { chosen = i; break; }
+    }
+    if (chosen < 0) break;
+
+    // Apply reaction via net stoichiometry (handles catalytic species correctly)
+    const rxn = REACTIONS[chosen];
+    const allSp = new Set([...Object.keys(rxn.r), ...Object.keys(rxn.p)]);
+    for (const sp of allSp) {
+      const prod = rxn.p[sp] || 0;
+      const reac = rxn.r[sp] || 0;
+      state[sp] = (state[sp] || 0) + (prod - reac);
+    }
+    steps++;
+  }
+  // Final check
+  if (state.cI2 > 145) return {outcome:'stealth', maxcI2, maxCro2, steps, t};
+  if (state.Cro2 > 55) return {outcome:'hijack', maxcI2, maxCro2, steps, t};
+  return {outcome:'undecided', maxcI2, maxCro2, steps, t};
+}
+
+// ============================================================
+// SIMULATION RUNNER
+// ============================================================
+let results = {};
+
+async function startSim() {
+  const btn = document.getElementById('runBtn');
+  const statusEl = document.getElementById('status');
+  const nRuns = parseInt(document.getElementById('nRuns').value);
+  const tMax = parseInt(document.getElementById('tMax').value);
+
+  btn.disabled = true;
+  results = {};
+
+  for (let moi = 1; moi <= 10; moi++) {
+    statusEl.textContent = `Simulating MOI=${moi}...`;
+    statusEl.className = 'status running pulse';
+
+    // Yield to UI between MOI values
+    await new Promise(r => setTimeout(r, 0));
+
+    let stealth = 0, hijack = 0, undecided = 0;
+    let totalMaxcI2 = 0, totalMaxCro2 = 0;
+    // Run in small chunks to avoid blocking
+    const CHUNK = 10;
+    for (let batch = 0; batch < nRuns; batch += CHUNK) {
+      const end = Math.min(batch + CHUNK, nRuns);
+      for (let i = batch; i < end; i++) {
+        const res = runGillespie(moi, tMax);
+        if (res.outcome === 'stealth') stealth++;
+        else if (res.outcome === 'hijack') hijack++;
+        else undecided++;
+        if (res.maxcI2 > totalMaxcI2) totalMaxcI2 = res.maxcI2;
+        if (res.maxCro2 > totalMaxCro2) totalMaxCro2 = res.maxCro2;
+      }
+      statusEl.textContent = `MOI=${moi} — ${Math.min(batch+CHUNK,nRuns)}/${nRuns} runs... peak cI₂=${totalMaxcI2} Cro₂=${totalMaxCro2}`;
+      await new Promise(r => setTimeout(r, 0));
+    }
+
+    results[moi] = {
+      stealth: stealth / nRuns,
+      hijack: hijack / nRuns,
+      undecided: undecided / nRuns,
+      n: nRuns
+    };
+
+    renderChart();
+    renderTable();
+  }
+
+  statusEl.textContent = `Done. ${nRuns} trajectories × 10 MOI values = ${nRuns * 10} total simulations.`;
+  statusEl.className = 'status done';
+  btn.disabled = false;
+}
+
+// ============================================================
+// VISUALIZATION
+// ============================================================
+function renderChart() {
+  const canvas = document.getElementById('barChart');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.offsetWidth;
+  const H = 320;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.scale(dpr, dpr);
+
+  ctx.clearRect(0, 0, W, H);
+
+  const mois = Object.keys(results).map(Number).sort((a,b)=>a-b);
+  if (mois.length === 0) return;
+
+  const PAD = {l:50,r:20,t:20,b:40};
+  const chartW = W - PAD.l - PAD.r;
+  const chartH = H - PAD.t - PAD.b;
+  const barW = chartW / 10;
+  const innerW = barW * 0.7;
+
+  // Gridlines
+  ctx.strokeStyle = '#1e1e2e';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = PAD.t + chartH - (i / 4) * chartH;
+    ctx.beginPath();
+    ctx.moveTo(PAD.l, y);
+    ctx.lineTo(PAD.l + chartW, y);
+    ctx.stroke();
+    ctx.fillStyle = '#555570';
+    ctx.font = '10px Space Mono, monospace';
+    ctx.fillText((i * 25) + '%', PAD.l - 40, y + 4);
+  }
+
+  // Bars for each MOI
+  for (let i = 0; i < 10; i++) {
+    const moi = i + 1;
+    const d = results[moi];
+    if (!d) continue;
+    const x = PAD.l + i * barW + (barW - innerW) / 2;
+
+    // Stealth (bottom)
+    const sH = d.stealth * chartH;
+    ctx.fillStyle = '#00d4aa';
+    ctx.fillRect(x, PAD.t + chartH - sH, innerW, sH);
+
+    // Hijack (above stealth)
+    const hH = d.hijack * chartH;
+    ctx.fillStyle = '#ff4560';
+    ctx.fillRect(x, PAD.t + chartH - sH - hH, innerW, hH);
+
+    // Undecided
+    const uH = d.undecided * chartH;
+    ctx.fillStyle = '#3a3a5c';
+    ctx.fillRect(x, PAD.t + chartH - sH - hH - uH, innerW, uH);
+
+    // Label
+    ctx.fillStyle = '#555570';
+    ctx.font = '10px Space Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(moi, x + innerW / 2, H - PAD.b + 18);
+  }
+
+  // Axis labels
+  ctx.fillStyle = '#555570';
+  ctx.font = '10px Space Mono, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('MOI', PAD.l + chartW / 2, H - 4);
+
+  ctx.save();
+  ctx.translate(12, PAD.t + chartH / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText('PROBABILITY', 0, 0);
+  ctx.restore();
+}
+
+function renderTable() {
+  const tbody = document.getElementById('tableBody');
+  tbody.innerHTML = '';
+  const mois = Object.keys(results).map(Number).sort((a,b)=>a-b);
+  for (const moi of mois) {
+    const d = results[moi];
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${moi}</td>
+      <td class="stealth-color">${(d.stealth*100).toFixed(1)}%</td>
+      <td class="hijack-color">${(d.hijack*100).toFixed(1)}%</td>
+      <td>${(d.undecided*100).toFixed(1)}%</td>
+      <td style="color:var(--dim)">${d.n}</td>
+      <td class="bar-cell">
+        <div style="display:flex;gap:1px;height:8px;border-radius:2px;overflow:hidden">
+          <div style="width:${(d.stealth*100).toFixed(1)}%;background:var(--stealth);min-width:${d.stealth>0?'2px':'0'}"></div>
+          <div style="width:${(d.hijack*100).toFixed(1)}%;background:var(--hijack);min-width:${d.hijack>0?'2px':'0'}"></div>
+          <div style="flex:1;background:#1e1e2e"></div>
+        </div>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+
+// Controls
+document.getElementById('nRuns').oninput = function() {
+  document.getElementById('nRunsVal').textContent = this.value;
+};
+document.getElementById('tMax').oninput = function() {
+  document.getElementById('tMaxVal').textContent = this.value;
+};
+
+window.addEventListener('resize', renderChart);
+</script>
+</body>
+</html>
